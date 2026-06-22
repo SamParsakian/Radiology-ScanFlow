@@ -1,0 +1,352 @@
+.App {
+  min-height: 100vh;
+}
+
+.AppHeader {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #dfe7ef;
+  display: flex;
+  justify-content: space-between;
+  padding: 2.2rem max(3.5rem, calc((100vw - 148rem) / 2));
+}
+
+.Brand {
+  align-items: center;
+  display: flex;
+  gap: 1.4rem;
+}
+
+.BrandMark {
+  align-items: center;
+  background: linear-gradient(145deg, #0a3152, #087d95);
+  border-radius: 1.2rem;
+  box-shadow: 0 0.8rem 2rem rgba(13, 74, 101, 0.22);
+  color: white;
+  display: flex;
+  font-size: 1.5rem;
+  font-weight: 800;
+  height: 5.6rem;
+  justify-content: center;
+  letter-spacing: 0.08em;
+  width: 5.6rem;
+}
+
+.Brand h1,
+.Brand p,
+.WorklistIntro h2,
+.WorklistIntro p {
+  margin: 0;
+}
+
+.Brand h1 {
+  color: #132c45;
+  font-size: 3rem;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.Brand p {
+  color: #718096;
+  font-size: 1.5rem;
+  margin-top: 0.4rem;
+}
+
+.DemoSite {
+  align-items: center;
+  border: 1px solid #dbe5ed;
+  border-radius: 0.9rem;
+  color: #4a5f73;
+  display: flex;
+  font-size: 1.4rem;
+  font-weight: 600;
+  gap: 0.8rem;
+  padding: 1rem 1.4rem;
+}
+
+.DemoSite span {
+  background: #e8f7f2;
+  border-radius: 50%;
+  color: #11865f;
+  display: inline-grid;
+  height: 2rem;
+  place-items: center;
+  width: 2rem;
+}
+
+.Worklist {
+  margin: 0 auto;
+  max-width: 148rem;
+  padding: 3.2rem 3.5rem 2rem;
+}
+
+.WorklistIntro {
+  align-items: flex-end;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1.8rem;
+}
+
+.WorklistIntro .Eyebrow {
+  color: #087d95;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  margin-bottom: 0.6rem;
+  text-transform: uppercase;
+}
+
+.WorklistIntro h2 {
+  color: #19344e;
+  font-size: 2.2rem;
+}
+
+.WorklistIntro > p {
+  color: #718096;
+  font-size: 1.3rem;
+}
+
+.AddCasePanel {
+  background: white;
+  border: 1px solid #dce6ed;
+  border-radius: 1.2rem;
+  box-shadow: 0 0.4rem 1.4rem rgba(28, 58, 78, 0.04);
+  margin-bottom: 1.8rem;
+  padding: 1.6rem;
+}
+
+.AddCasePanel__Header {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1.4rem;
+}
+
+.AddCasePanel__Header h3,
+.AddCasePanel__Header p {
+  margin: 0;
+}
+
+.AddCasePanel__Header h3 {
+  color: #19344e;
+  font-size: 1.6rem;
+}
+
+.AddCasePanel__Header p {
+  color: #7a8b9b;
+  font-size: 1.2rem;
+  margin-top: 0.25rem;
+}
+
+.AddCasePanel__Icon {
+  align-items: center;
+  background: #ecf7fb;
+  border-radius: 0.8rem;
+  color: #087d95;
+  display: flex;
+  font-size: 2.2rem;
+  height: 4rem;
+  justify-content: center;
+  width: 4rem;
+}
+
+.CaseForm {
+  align-items: end;
+  display: grid;
+  gap: 1.2rem;
+  grid-template-columns: 20rem 1fr auto;
+}
+
+.ImageDrop {
+  align-items: center;
+  align-self: stretch;
+  background: #f7fafb;
+  border: 1px dashed #b8cbd5;
+  border-radius: 0.9rem;
+  cursor: pointer;
+  display: flex;
+  gap: 1rem;
+  min-height: 10rem;
+  padding: 1rem;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.ImageDrop:hover,
+.ImageDrop--active {
+  background: #edf8fa;
+  border-color: #168aa0;
+}
+
+.ImageDrop img,
+.ImageDrop__Placeholder {
+  border-radius: 0.7rem;
+  height: 7rem;
+  object-fit: cover;
+  width: 8rem;
+}
+
+.ImageDrop__Placeholder {
+  align-items: center;
+  background: #e4eef2;
+  color: #6c8492;
+  display: flex;
+  font-size: 1.1rem;
+  font-weight: 800;
+  justify-content: center;
+  letter-spacing: 0.08em;
+}
+
+.ImageDrop > span:last-of-type {
+  min-width: 0;
+}
+
+.ImageDrop strong,
+.ImageDrop small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ImageDrop strong {
+  color: #365267;
+  font-size: 1.2rem;
+  max-width: 8rem;
+}
+
+.ImageDrop small {
+  color: #81919e;
+  font-size: 1rem;
+  margin-top: 0.5rem;
+}
+
+.ImageDrop input {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.CaseForm__Fields {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1.4fr repeat(3, minmax(8rem, 0.65fr)) 1.1fr;
+}
+
+.FormField {
+  display: block;
+  min-width: 0;
+}
+
+.FormField > span {
+  color: #718493;
+  display: block;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  margin: 0 0 0.5rem 0.2rem;
+  text-transform: uppercase;
+}
+
+.FormField input,
+.FormField select {
+  background: #fbfcfd;
+  border: 1px solid #d7e1e7;
+  border-radius: 0.7rem;
+  color: #29455a;
+  font-size: 1.25rem;
+  height: 4.2rem;
+  outline: none;
+  padding: 0 1rem;
+  width: 100%;
+}
+
+.FormField input:focus,
+.FormField select:focus {
+  border-color: #4e9fae;
+  box-shadow: 0 0 0 3px rgba(78, 159, 174, 0.12);
+}
+
+.FormField--note {
+  grid-column: 1 / -1;
+}
+
+.CaseForm__Submit {
+  background: #0b7189;
+  border: 0;
+  border-radius: 0.8rem;
+  color: white;
+  cursor: pointer;
+  font-size: 1.35rem;
+  font-weight: 700;
+  padding: 1.3rem 1.8rem;
+  white-space: nowrap;
+}
+
+.CaseForm__Submit:hover {
+  background: #075a6d;
+}
+
+.Error {
+  background: #fff1f1;
+  border: 1px solid #ffcaca;
+  border-radius: 0.8rem;
+  color: #a62121;
+  padding: 1.2rem;
+}
+
+footer {
+  color: #8595a4;
+  font-size: 1.2rem;
+  padding: 1rem 3rem 3rem;
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  .AppHeader,
+  .Worklist {
+    padding-left: 1.6rem;
+    padding-right: 1.6rem;
+  }
+
+  .DemoSite,
+  .WorklistIntro > p {
+    display: none;
+  }
+
+  .CaseForm {
+    grid-template-columns: 1fr;
+  }
+
+  .CaseForm__Fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .FormField--wide,
+  .FormField--note {
+    grid-column: 1 / -1;
+  }
+
+  .CaseForm__Submit {
+    width: 100%;
+  }
+}
+
+@media (min-width: 701px) and (max-width: 1150px) {
+  .CaseForm {
+    grid-template-columns: 18rem 1fr;
+  }
+
+  .CaseForm__Fields {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .FormField--wide {
+    grid-column: span 2;
+  }
+
+  .CaseForm__Submit {
+    grid-column: 2;
+    justify-self: end;
+  }
+}

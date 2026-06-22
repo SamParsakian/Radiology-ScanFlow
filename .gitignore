@@ -1,0 +1,69 @@
+# Temporary screenshot intake folder
+/screenshots/
+
+# Dependencies
+node_modules/
+
+# Build output
+build/
+dist/
+out/
+.cache/
+.parcel-cache/
+
+# Test output
+coverage/
+.nyc_output/
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment variables and local secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Local database and runtime data
+data/
+db-data/
+mongo-data/
+*.pid
+*.pid.lock
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.swp
+*.swo
+*~
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor and IDE settings
+.idea/
+.vscode/
+*.code-workspace
+
+# Package manager caches
+.npm/
+.yarn/
+.pnpm-store/
+
+# Tool caches
+.eslintcache
+.stylelintcache
+.sass-cache/
+
+# Docker override files used only on a local machine
+docker-compose.override.yml
+compose.override.yml

@@ -1,0 +1,124 @@
+.CaseListItem {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #e0e7ed;
+  border-radius: 1.2rem;
+  box-shadow: 0 0.5rem 1.8rem rgba(24, 52, 73, 0.06);
+  display: grid;
+  gap: 1.8rem;
+  grid-template-columns: 17rem minmax(16rem, 1.5fr) repeat(3, minmax(9rem, 0.7fr)) minmax(12rem, 0.9fr) minmax(15rem, 1.1fr) 3rem;
+  padding: 1rem 1.2rem;
+  transition: border-color 0.2s, transform 0.2s;
+}
+
+.CaseListItem:hover {
+  border-color: #b9d5df;
+  transform: translateY(-1px);
+}
+
+.CaseThumbnail {
+  background: #111820;
+  border-radius: 0.8rem;
+  height: 9.4rem;
+  object-fit: cover;
+  width: 17rem;
+}
+
+.CaseIdentity h3 {
+  color: #142d46;
+  font-size: 1.65rem;
+  margin: 0 0 0.7rem;
+}
+
+.CaseIdentity p,
+.CaseIdentity time {
+  color: #6d7f91;
+  display: block;
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.CaseIdentity time {
+  margin-top: 0.55rem;
+}
+
+.CaseDetail {
+  min-width: 0;
+}
+
+.CaseDetail > span:first-child {
+  color: #8795a3;
+  display: block;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.8rem;
+  text-transform: uppercase;
+}
+
+.CaseDetail strong {
+  color: #334b61;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.Badge {
+  border-radius: 0.7rem;
+  display: inline-block;
+  font-size: 1.2rem;
+  font-weight: 800;
+  padding: 0.55rem 0.9rem;
+}
+
+.Modality { background: #e7f2ff; color: #0865a8; }
+.Modality--mri { background: #eee9ff; color: #6644bb; }
+.Modality--ct { background: #e2f5eb; color: #16704a; }
+.Modality--us { background: #ffe8f1; color: #a72d62; }
+.Priority--routine { background: #e7f2ff; color: #175f98; }
+.Priority--urgent { background: #fff0dd; color: #a6520c; }
+.Priority--stat { background: #ffe5e8; color: #b31e32; }
+.Status--scheduled { background: #eeeaff; color: #5d3cb0; }
+.Status--waiting { background: #fff2dc; color: #9b590e; }
+.Status--in-review { background: #e5f2ff; color: #075fa5; }
+.Status--reported { background: #e2f4e8; color: #236d3d; }
+
+.CaseDelete {
+  background: transparent;
+  border: 0;
+  border-radius: 0.7rem;
+  cursor: pointer;
+  padding: 0.7rem;
+}
+
+.CaseDelete img {
+  display: block;
+  width: 1.8rem;
+}
+
+.CaseDelete:hover {
+  background: #fff0f0;
+}
+
+@media (max-width: 1100px) {
+  .CaseListItem {
+    grid-template-columns: 13rem 1.5fr repeat(3, 0.7fr) 3rem;
+  }
+
+  .CaseThumbnail { width: 13rem; }
+  .CaseDetail:nth-of-type(4),
+  .CaseDetail:nth-of-type(5) { display: none; }
+}
+
+@media (max-width: 700px) {
+  .CaseListItem {
+    align-items: start;
+    gap: 1.2rem;
+    grid-template-columns: 10rem 1fr 3rem;
+    padding: 1rem;
+  }
+
+  .CaseThumbnail { height: 8.5rem; width: 10rem; }
+  .CaseDetail { display: none; }
+  .CaseIdentity h3 { margin-top: 0.4rem; }
+}

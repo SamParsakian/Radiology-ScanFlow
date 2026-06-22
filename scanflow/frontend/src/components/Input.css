@@ -1,0 +1,14 @@
+.Input {
+  border: 2px solid transparent;
+  border-radius: 0.7rem;
+  color: #18354d;
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  outline: none;
+  padding: 1.2rem 1rem;
+  transition: border 0.2s;
+}
+
+.Input::placeholder { color: #8b99a8; }
+.Input:focus { border-color: #82bdca; }
