@@ -251,3 +251,104 @@ docker compose logs --follow --tail=20 backend
 Adding the `backend` service name limits the output to that service. The `--follow` option keeps the command open so new backend messages can be displayed as they are produced. `Ctrl+C` stops log monitoring without stopping the backend container.
 
 ![Live backend logs followed separately](docs/images/project-steps/step-5-follow-backend-logs.png)
+
+## Step 6 - Publishing Changes
+
+The frontend and backend containers were connected to the local source code, so changes saved in VS Code show up without rebuilding the images every time.
+
+### Share the source code with the containers
+
+Bind mounts were added to the `frontend` and `backend` services in `docker-compose.yml`:
+
+```yaml
+services:
+  frontend:
+    volumes:
+      - ./frontend:/app
+
+  backend:
+    volumes:
+      - ./backend:/app
+```
+
+This connects each local folder to `/app` inside its container, which is the folder the container uses to run the app. So a file saved on the computer is the same file the container sees.
+
+The services were then started in attached mode, so the logs from all three containers stay visible in the terminal:
+
+```bash
+docker compose up
+```
+
+The containers were rebuilt to use the new bind mounts, and the MongoDB data stayed untouched.
+
+The first startup showed errors saying `migrate-mongo`, `nodemon`, and `react-scripts` could not be found. This happened because the bind mounts replaced the container's own `/app` folder with the local one, and the local folders did not have `node_modules` installed yet. The packages installed inside the images were no longer visible.
+
+![Missing dependencies after mounting the ScanFlow source directories](docs/images/project-steps/step-6-bind-mount-missing-dependencies.png)
+
+### Install backend dependencies
+
+The fix was to install the backend packages locally too, run from the `scanflow` directory:
+
+```bash
+npm ci --prefix backend
+```
+
+This installed the same package versions listed in `backend/package-lock.json`, straight into `backend/node_modules`. That folder is ignored by Git, but it is now visible inside the backend container through the bind mount. The warning messages are just from older packages this project already depends on. No `npm audit fix` was run, since that could change package versions and break things.
+
+![Installing the ScanFlow backend dependencies](docs/images/project-steps/step-6-install-backend-dependencies.png)
+
+### Install frontend dependencies
+
+The same fix was applied to the frontend, also run from the `scanflow` directory:
+
+```bash
+npm ci --prefix frontend
+```
+
+This installed the versions listed in `frontend/package-lock.json` into `frontend/node_modules`. That folder is also ignored by Git, and becomes visible inside the frontend container the next time the service starts. With both `backend/node_modules` and `frontend/node_modules` installed locally, `migrate-mongo`, `nodemon`, and `react-scripts` should no longer be missing.
+
+### Start the app with the bind mounts in place
+
+With both `node_modules` folders installed, the services were started again:
+
+```bash
+docker compose up
+```
+
+This time everything started without errors. The backend connected to MongoDB and `nodemon` started watching the source files for changes. The frontend compiled and started serving on `http://localhost:3000`. This confirms the bind mounts work as expected: the containers run from the local source code, and the missing-package errors from before are gone.
+
+![ScanFlow backend and frontend starting successfully with the bind mounts](docs/images/project-steps/step-6-application-running-with-bind-mounts.png)
+
+### Edit the backend source and see the change live
+
+To prove the bind mount actually works, a small change was made to the backend's health route in `backend/routes/index.js`. Before the edit, the route returned this:
+
+```js
+res.send("<h1>Api is running!</h1>");
+```
+
+Visiting `http://localhost:3001/api` in the browser showed this text:
+
+![Backend source before the edit](docs/images/project-steps/step-6-home-route-before-edit.png)
+
+![Browser result before the edit](docs/images/project-steps/step-6-browser-before-edit.png)
+
+The line was changed to:
+
+```js
+res.send("<h1>ScanFlow API is running!</h1>");
+```
+
+The file was saved, and because `backend/routes/index.js` lives inside the bind-mounted `backend` folder, `nodemon` picked up the change right away and restarted the backend on its own. No rebuild was needed. The attached terminal showed `nodemon` restarting and reconnecting to MongoDB:
+
+![nodemon restarting the backend after the source change](docs/images/project-steps/step-6-nodemon-restart.png)
+
+![Backend source after the edit](docs/images/project-steps/step-6-home-route-after-edit.png)
+
+Refreshing the browser showed the new text:
+
+![Browser result after the edit](docs/images/project-steps/step-6-browser-after-edit.png)
+
+This confirms the goal of Step 6: source code changes made on the host reach the running containers right away, and for the backend, `nodemon` restarts the process automatically to pick them up.
+
+![Installing the ScanFlow frontend dependencies](docs/images/project-steps/step-6-install-frontend-dependencies.png)
