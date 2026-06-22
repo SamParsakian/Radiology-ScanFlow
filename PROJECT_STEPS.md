@@ -174,3 +174,80 @@ docker compose exec backend ping -c 4 db
 The service name `db` was resolved to the database container's internal IP address, confirming that the backend can find MongoDB through the Compose network.
 
 ![Backend container resolving the database service](docs/images/project-steps/step-4-backend-resolves-database.png)
+
+### Test an internal HTTP connection
+
+An HTTP request was sent from the frontend container to the backend API using the backend service name:
+
+```bash
+docker compose exec frontend wget -qO- http://backend:3001/api/
+```
+
+The API response confirmed that the frontend container could reach `backend:3001` through the Compose network. The hostname `backend` is provided by Docker DNS for containers on this network. A browser running on the host uses the published address `http://localhost:3001` instead.
+
+![Frontend container calling the backend API](docs/images/project-steps/step-4-frontend-calls-backend-api.png)
+
+### Docker-only database address
+
+The database connection address configured inside the backend container was displayed with:
+
+```bash
+docker compose exec backend printenv DB_URL
+```
+
+The value is `mongodb://db/scanflow`. In this address, `db` is the MongoDB service name registered with Docker DNS. It can be resolved by containers on `scanflow_default`, but it cannot be used as a hostname in the host browser.
+
+MongoDB also uses its own database protocol rather than HTTP, so the frontend browser does not connect to it directly. The browser sends HTTP requests to the backend, and the backend communicates with MongoDB inside the Docker network. If a MongoDB client is used from the host machine, the published address is `mongodb://localhost:27017/scanflow`.
+
+![MongoDB service address inside the backend container](docs/images/project-steps/step-4-backend-database-url.png)
+
+### Check the database from its container
+
+The Mongo shell included in the database container was opened with:
+
+```bash
+docker compose exec db mongo scanflow
+```
+
+The active database name and collections were checked from the shell. A read-only query was then used to display only the exam name, modality, and status fields from the fictional imaging cases.
+
+```javascript
+db.getName()
+show collections
+db.imagingcases.find(
+  {},
+  { _id: 0, examName: 1, modality: 1, status: 1 }
+).pretty()
+```
+
+The result shows that the `scanflow` database contains the migration history and imaging case collections. It also confirms that the database container can be accessed directly for inspection without using MongoDB Compass.
+
+![Fictional ScanFlow cases displayed in the Mongo shell](docs/images/project-steps/step-4-mongodb-shell-data.png)
+
+## Step 5 - Viewing Container Logs
+
+Docker Compose logs were used to inspect output from the ScanFlow services without opening each container separately.
+
+### View logs from all services
+
+The latest 10 log lines from each service were displayed with:
+
+```bash
+docker compose logs --tail=10
+```
+
+Output from the frontend, backend, and database is combined in the terminal. Each line is prefixed and color-coded with its service name, which makes the source of each message easier to identify. The `--tail=10` option keeps the output short by showing only the latest 10 lines from each service.
+
+![Combined logs from all ScanFlow services](docs/images/project-steps/step-5-combined-service-logs.png)
+
+### Follow logs from one service
+
+The backend logs were monitored separately with:
+
+```bash
+docker compose logs --follow --tail=20 backend
+```
+
+Adding the `backend` service name limits the output to that service. The `--follow` option keeps the command open so new backend messages can be displayed as they are produced. `Ctrl+C` stops log monitoring without stopping the backend container.
+
+![Live backend logs followed separately](docs/images/project-steps/step-5-follow-backend-logs.png)
