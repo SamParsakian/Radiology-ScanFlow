@@ -307,6 +307,8 @@ npm ci --prefix frontend
 
 This installed the versions listed in `frontend/package-lock.json` into `frontend/node_modules`. That folder is also ignored by Git, and becomes visible inside the frontend container the next time the service starts. With both `backend/node_modules` and `frontend/node_modules` installed locally, `migrate-mongo`, `nodemon`, and `react-scripts` should no longer be missing.
 
+![Installing the ScanFlow frontend dependencies](docs/images/project-steps/step-6-install-frontend-dependencies.png)
+
 ### Start the app with the bind mounts in place
 
 With both `node_modules` folders installed, the services were started again:
@@ -349,11 +351,11 @@ Refreshing the browser showed the new text:
 
 ![Browser result after the edit](docs/images/project-steps/step-6-browser-after-edit.png)
 
-This confirms the goal of Step 6: source code changes made on the host reach the running containers right away, and for the backend, `nodemon` restarts the process automatically to pick them up.
+This is the point of Step 6: source code changes made on the host reach the running containers right away, and for the backend, `nodemon` restarts the process automatically to pick them up.
 
 ## Step 7 - Database Migrations
 
-ScanFlow already sets up its database automatically each time the backend container starts. This step looks at how that works and checks that it behaves safely.
+ScanFlow already sets up its database automatically each time the backend container starts. This step looks at how that works.
 
 ### How the backend starts
 
@@ -386,6 +388,8 @@ The `db:up` script is defined in `backend/package.json`:
 ```
 
 `migrate-mongo` is configured in `backend/migrate-mongo-config.js`, which points it at the `scanflow` database and the `backend/migrations` folder.
+
+These three steps could have been written directly on the `command:` line in `docker-compose.yml`, chained with `&&`, something like `./wait-for db:27017 && npm run db:up && npm start`. That works, but it makes the line long and harder to read, especially once `echo` messages are added to show progress. Putting the steps in `docker-entrypoint.sh` instead keeps `docker-compose.yml` short and keeps the startup logic in one readable file.
 
 ### Checking migration status
 
@@ -488,7 +492,7 @@ The fresh database contained only the five cases from the migration, each with a
 
 ![Fresh database containing only the five migrated cases](docs/images/project-steps/step-7-fresh-database-cases.png)
 
-This confirms how `docker-entrypoint.sh` behaves on a brand new database: `wait-for` waits for MongoDB, `migrate-mongo up` sets up the expected cases, and only then does the server start. Any case added directly through the application, outside of a migration, does not survive a volume reset.
+This shows how `docker-entrypoint.sh` behaves on a brand new database: `wait-for` waits for MongoDB, `migrate-mongo up` sets up the expected cases, and only then does the server start. A case added directly through the application, outside of a migration, does not survive a volume reset.
 
 ### Restoring the case added outside the migration
 
@@ -500,5 +504,57 @@ Since the Shoulder X-ray case was added through the application rather than thro
 
 The database now matches its state from before the reset. This is the difference between data that comes from a migration, which is rebuilt automatically on a fresh database, and data added by hand through the application, which only exists in the volume and is lost if that volume is removed.
 
-![Installing the ScanFlow frontend dependencies](docs/images/project-steps/step-6-install-frontend-dependencies.png)
-``
+## Step 8 - Running Tests
+
+ScanFlow already has a small test suite: two backend tests covering the cases API, and frontend tests covering rendering, adding, and deleting a case. This step runs that suite inside the containers.
+
+`App.jsx` rolls back the worklist and shows an error when an add or delete request fails, but none of the existing tests covered that part. A test for the failed delete case was added to `frontend/src/components/App.test.js`, next to the rendering, adding, and deleting tests that were already there.
+
+### Run the backend tests
+
+```bash
+docker compose exec backend npm test -- --watchAll=false
+```
+
+Without `--watchAll=false`, the backend's `test` script stays in Jest's watch mode and never exits on its own. Both backend tests passed:
+
+![Backend tests passing inside the container](docs/images/project-steps/step-8-backend-tests-passing.png)
+
+### Run the frontend tests
+
+```bash
+docker compose exec frontend npm test -- --watchAll=false
+```
+
+All four frontend tests passed, including the new one for the delete-failure rollback:
+
+![Frontend tests passing inside the container, including the new rollback test](docs/images/project-steps/step-8-frontend-tests-passing.png)
+
+These commands run against the same `node_modules` already installed inside each container.
+
+Instead of `exec`, two new services could be added to `docker-compose.yml` just for running tests. This was not done here, to keep the project at three services, but here is what that would look like:
+
+```yaml
+backend-tests:
+  build: ./backend
+  depends_on:
+    - db
+  environment:
+    DB_URL: mongodb://db/scanflow
+  command: npm test -- --watchAll=false
+  volumes:
+    - ./backend:/app
+
+frontend-tests:
+  build: ./frontend
+  command: npm test -- --watchAll=false
+  volumes:
+    - ./frontend:/app
+```
+
+Two things worth knowing about this setup:
+
+- These two services would just run the tests once and stop, unlike `frontend`, `backend`, and `db`, which keep running. So they should be started on their own with `docker compose run --rm backend-tests`, not with `docker compose up`. Otherwise, the tests would run every single time the project starts.
+- `backend-tests` uses the same `DB_URL` as the real backend, so it would run against the same `scanflow` database the app actually uses. To keep test data separate from real app data, it would be safer to point it to a different database name, like `mongodb://db/scanflow_test`.
+
+Both `frontend` and `backend` already run in watch mode by default (`jest --watchAll` and `react-scripts test`). Since the source folders are bind-mounted, running the tests without `--watchAll=false` would make them re-run on their own whenever a file is saved, the same way `nodemon` restarts the backend after a code change.

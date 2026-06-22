@@ -90,3 +90,21 @@ test("deletes an imaging case", async () => {
   fireEvent.click(screen.getByLabelText("Delete Chest X-ray"));
   expect(screen.queryByText("Chest X-ray")).not.toBeInTheDocument();
 });
+
+test("restores the case and shows an error if delete fails", async () => {
+  server.use(
+    rest.delete(`${apiEndpoint}/${imagingCase._id}`, (req, res, ctx) =>
+      res(ctx.status(500))
+    )
+  );
+
+  render(<App />);
+  await screen.findByText("Chest X-ray");
+  fireEvent.click(screen.getByLabelText("Delete Chest X-ray"));
+  expect(screen.queryByText("Chest X-ray")).not.toBeInTheDocument();
+
+  expect(await screen.findByText("Chest X-ray")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not delete the imaging case."
+  );
+});
