@@ -351,4 +351,154 @@ Refreshing the browser showed the new text:
 
 This confirms the goal of Step 6: source code changes made on the host reach the running containers right away, and for the backend, `nodemon` restarts the process automatically to pick them up.
 
+## Step 7 - Database Migrations
+
+ScanFlow already sets up its database automatically each time the backend container starts. This step looks at how that works and checks that it behaves safely.
+
+### How the backend starts
+
+In `docker-compose.yml`, the backend service overrides its normal start command:
+
+```yaml
+backend:
+  command: ./docker-entrypoint.sh
+```
+
+That script, `backend/docker-entrypoint.sh`, runs three things in order:
+
+```sh
+echo "Waiting for MongoDB to start..."
+./wait-for db:27017
+
+echo "Migrating the databse..."
+npm run db:up
+
+echo "Starting the server..."
+npm start
+```
+
+`wait-for` checks that MongoDB is actually accepting connections on port 27017 before anything else runs. This matters because the backend container can start faster than MongoDB is ready, and trying to connect too soon would fail. Once MongoDB is reachable, `npm run db:up` applies any pending database migrations, and only after that does the server start.
+
+The `db:up` script is defined in `backend/package.json`:
+
+```json
+"db:up": "migrate-mongo up"
+```
+
+`migrate-mongo` is configured in `backend/migrate-mongo-config.js`, which points it at the `scanflow` database and the `backend/migrations` folder.
+
+### Checking migration status
+
+The containers were started in detached mode this time, since the next commands use `exec` rather than watching attached logs:
+
+```bash
+docker compose up -d
+```
+
+With the containers running, the current migration status was checked:
+
+```bash
+docker compose exec backend npx migrate-mongo status
+```
+
+The single existing migration, `20260621000000-populate-scanflow-cases.js`, showed as already applied, with the timestamp of when it ran:
+
+![migrate-mongo status showing the existing migration as applied](docs/images/project-steps/step-7-migrate-mongo-status.png)
+
+`migrate-mongo` keeps a record of applied migrations in a `changelog` collection inside the database. Because this migration is already recorded there, running `db:up` again would not insert the same cases a second time. This is what keeps repeated container restarts safe: the entrypoint script can run the migration command every time without duplicating data.
+
+### Reversing and reapplying the migration
+
+To confirm the migration is reversible, its `down` function was run:
+
+```bash
+docker compose exec backend npx migrate-mongo down
+```
+
+```js
+async down(db) {
+  await db.collection("imagingcases").deleteMany({
+    caseId: { $in: cases.map((imagingCase) => imagingCase.caseId) },
+  });
+}
+```
+
+This removed only the five seeded cases, matched by their `caseId` values. The Shoulder X-ray case added earlier through the application was not affected, since its `caseId` is not part of that list.
+
+![migrate-mongo down removing the seeded cases](docs/images/project-steps/step-7-migrate-mongo-down.png)
+
+The migration was then reapplied:
+
+```bash
+docker compose exec backend npx migrate-mongo up
+```
+
+The five seeded cases were inserted again, bringing the worklist back to its normal state.
+
+![migrate-mongo up reapplying the seeded cases](docs/images/project-steps/step-7-migrate-mongo-up.png)
+
+### Backing up the current cases
+
+Before testing what happens with a completely fresh database, the current case list was checked through the API:
+
+```bash
+curl http://localhost:3001/api/cases
+```
+
+This included the five seeded cases and the Shoulder X-ray case that had been added earlier through the application directly:
+
+- `caseId: XR-2026-44356`
+- modality XR, priority Routine, status Scheduled
+- site Orthopedic Clinic
+- note: "Right shoulder pain after sports injury"
+
+![Current case list backed up before resetting the database](docs/images/project-steps/step-7-backup-cases-before-reset.png)
+
+The Shoulder X-ray case is not part of the migration, so a fresh database would not include it. This record allows it to be added back afterward.
+
+### Resetting to a fresh database
+
+To see what a brand new database looks like, the stack was brought down along with its volume:
+
+```bash
+docker compose down -v
+```
+
+The `-v` flag removes the named volume together with the containers and network. This deletes all current MongoDB data, which is why the case list was backed up first.
+
+![docker compose down -v removing containers, network, and the named volume](docs/images/project-steps/step-7-compose-down-with-volume.png)
+
+The stack was then started again:
+
+```bash
+docker compose up -d
+```
+
+A new `scanflow_default` network and a new, empty `scanflow_scanflow` volume were created along with the containers:
+
+![docker compose up -d creating a new network, volume, and containers](docs/images/project-steps/step-7-fresh-volume-created.png)
+
+The case list was checked again:
+
+```bash
+curl http://localhost:3001/api/cases
+```
+
+The fresh database contained only the five cases from the migration, each with a new `_id` value. The Shoulder X-ray case was gone, since it had only existed in the previous volume and was never part of the migration.
+
+![Fresh database containing only the five migrated cases](docs/images/project-steps/step-7-fresh-database-cases.png)
+
+This confirms how `docker-entrypoint.sh` behaves on a brand new database: `wait-for` waits for MongoDB, `migrate-mongo up` sets up the expected cases, and only then does the server start. Any case added directly through the application, outside of a migration, does not survive a volume reset.
+
+### Restoring the case added outside the migration
+
+Since the Shoulder X-ray case was added through the application rather than through a migration, it had to be added back the same way, using the details recorded in the backup:
+
+![Adding the Shoulder X-ray case back through the worklist form](docs/images/project-steps/step-7-restore-shoulder-case-form.png)
+
+![Worklist showing all six cases after restoring the Shoulder X-ray case](docs/images/project-steps/step-7-worklist-restored.png)
+
+The database now matches its state from before the reset. This is the difference between data that comes from a migration, which is rebuilt automatically on a fresh database, and data added by hand through the application, which only exists in the volume and is lost if that volume is removed.
+
 ![Installing the ScanFlow frontend dependencies](docs/images/project-steps/step-6-install-frontend-dependencies.png)
+``
