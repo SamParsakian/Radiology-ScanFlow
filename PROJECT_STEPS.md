@@ -104,3 +104,73 @@ docker compose down
 The frontend, backend, and database containers are stopped and removed by this command. The project images and MongoDB volume are preserved, so the application can be started again without deleting stored data.
 
 ![Stopping the ScanFlow project with Docker Compose](docs/images/project-steps/step-3-compose-down.png)
+
+## Step 4 - Docker Compose Networking
+
+Docker Compose networking was checked to show how the ScanFlow services communicate without relying on fixed container IP addresses.
+
+### Create the project network
+
+The ScanFlow services were started from the `scanflow` directory with:
+
+```bash
+docker compose up -d
+```
+
+The `scanflow_default` network was created automatically, and the frontend, backend, and database containers were started on that network.
+
+![Docker Compose creating the ScanFlow network](docs/images/project-steps/step-4-compose-network-created.png)
+
+### List Docker networks
+
+The available Docker networks were listed with:
+
+```bash
+docker network ls
+```
+
+The `scanflow_default` network appears as a local bridge network. Docker's standard `bridge`, `host`, and `none` networks are also shown, along with any networks created by other local projects.
+
+![Docker network list showing scanflow_default](docs/images/project-steps/step-4-list-docker-networks.png)
+
+### Inspect the ScanFlow network
+
+The project network was inspected with the standard Docker command:
+
+```bash
+docker network inspect scanflow_default
+```
+
+The output shows that a bridge network is used. It also contains the subnet, gateway, connected containers, and internal IP address assigned to each container.
+
+![Full inspection of the ScanFlow network](docs/images/project-steps/step-4-inspect-network-details.png)
+
+The same information can be displayed in a shorter form with Docker's `--format` option. This makes the main network details easier to read without changing the network.
+
+```bash
+docker network inspect scanflow_default --format '{{println "Network:" .Name}}{{println "Driver:" .Driver}}{{println "Subnet:" (index .IPAM.Config 0).Subnet}}{{println "Gateway:" (index .IPAM.Config 0).Gateway}}{{range .Containers}}{{println .Name "->" .IPv4Address}}{{end}}'
+```
+
+![Short summary of the ScanFlow network](docs/images/project-steps/step-4-inspect-network-summary.png)
+
+### Verify Docker DNS between services
+
+Name resolution from the frontend container to the backend service was tested with:
+
+```bash
+docker compose exec frontend ping -c 4 backend
+```
+
+The service name `backend` was resolved to the backend container's internal IP address, and all four packets were received. This address belongs to the Docker network and may change when the containers are recreated, so the service name is used instead of a fixed IP address.
+
+![Frontend container resolving the backend service](docs/images/project-steps/step-4-frontend-resolves-backend.png)
+
+The same DNS behavior was checked from the backend container to the MongoDB service:
+
+```bash
+docker compose exec backend ping -c 4 db
+```
+
+The service name `db` was resolved to the database container's internal IP address, confirming that the backend can find MongoDB through the Compose network.
+
+![Backend container resolving the database service](docs/images/project-steps/step-4-backend-resolves-database.png)
