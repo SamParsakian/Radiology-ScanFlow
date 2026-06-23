@@ -415,3 +415,89 @@ image: isUploadedImage ? req.body.image : fallbackImages[modality],
 ```
 
 The frontend reads the selected file with `FileReader.readAsDataURL` instead of `URL.createObjectURL`, so the same data shown as the preview is also what gets saved. No new storage was needed for this — the image lives in the same MongoDB document field as before, so it persists the same way on both Docker Compose and the Kubernetes cluster. The only other change was raising the backend's JSON body size limit from Express's 100kb default to 8mb, since a photo encoded as base64 no longer fits in 100kb.
+
+## Step 3 - Visualizing the Cluster with Lens
+
+Up to this point, all interaction with the cluster happened through `kubectl` from an SSH session on `k8s-cp1`, since that is the only node with a configured kubeconfig. Lens, a desktop Kubernetes IDE, was installed locally to get a visual view of the same cluster instead of reading raw `kubectl` output over SSH.
+
+### Getting the kubeconfig off the cluster
+
+Lens needs a kubeconfig file to connect to a cluster. The cluster's admin kubeconfig already exists on `k8s-cp1`, created during the original `kubeadm init` in Step 1:
+
+```bash
+ls -la ~/.kube/config
+```
+
+![Confirming the admin kubeconfig file exists on k8s-cp1](docs/images/project-steps/step-11-kubeconfig-listing.png)
+
+This file carries full administrator credentials for the cluster, not just a connection address, so it is treated like any other secret in this project: it stays out of the Git repository entirely, copied only to `~/.kube/` on the Mac, never into a folder tracked by this repo.
+
+The file was copied down with `scp`, into its own filename so it would not collide with any other kubeconfig on the Mac.
+
+### Reaching the cluster from the Mac
+
+The copied kubeconfig pointed at the cluster's private address, `https://10.0.0.4:6443`, which the Mac has no route to — only the cluster's own private network can reach it directly. Reissuing the certificate for the public IP, or opening the API server further on the firewall, would have worked too, but both add more to the cluster than this needed. Instead, an SSH tunnel forwards a local port on the Mac to port 6443 on `k8s-cp1`, with the kubeconfig pointed at that local port:
+
+```bash
+sed -i '' 's#https://10.0.0.4:6443#https://127.0.0.1:6443#' ~/.kube/scanflow-demo-k8s.config
+ssh -L 6443:localhost:6443 root@<k8s-cp1 public IP> -N
+```
+
+A plain request through the tunnel, skipping certificate checks, confirmed it reached the real API server:
+
+```bash
+curl -sk https://127.0.0.1:6443/version
+```
+
+![The Kubernetes API server responding through the SSH tunnel, confirming it is reachable from the Mac](docs/images/project-steps/step-11-tunnel-version-check.png)
+
+Lens does not skip certificate checks the way that `curl -k` did, and it rejected `127.0.0.1` outright. Checking the certificate the API server actually presents explained why:
+
+```bash
+openssl s_client -connect 127.0.0.1:6443 -servername 127.0.0.1 </dev/null 2>/dev/null | openssl x509 -noout -text | grep -A2 "Subject Alternative Name"
+```
+
+```
+Subject Alternative Name:
+    DNS:k8s-cp1, DNS:kubernetes, DNS:kubernetes.default, DNS:kubernetes.default.svc,
+    DNS:kubernetes.default.svc.cluster.local, IP Address:10.96.0.1, IP Address:10.0.0.4
+```
+
+`127.0.0.1` and `localhost` are not on that list, despite being common `kubeadm` defaults — this cluster's certificate only trusts `k8s-cp1` as a name. Rather than reissuing the certificate or turning verification off, `/etc/hosts` on the Mac was used to point that trusted name at the tunnel instead:
+
+```bash
+sudo sh -c 'echo "127.0.0.1 k8s-cp1" >> /etc/hosts'
+sed -i '' -E 's#server: https://[^:]+:6443#server: https://k8s-cp1:6443#' ~/.kube/scanflow-demo-k8s.config
+```
+
+A request to that name, with full certificate verification this time instead of `-k`, succeeded:
+
+```bash
+curl -s --cacert <(awk '/certificate-authority-data/{print $2}' ~/.kube/scanflow-demo-k8s.config | base64 -d) https://k8s-cp1:6443/version
+```
+
+Lens watches the kubeconfig file for changes, so it picked up the fix automatically and connected — shown here next to Lens's own built-in sample cluster, `demo-k8s`:
+
+![Lens connected to the real cluster, kubernetes-admin@kubernetes, listed alongside Lens's own built-in sample cluster](docs/images/project-steps/step-11-lens-connected.png)
+
+### Browsing ScanFlow's pods
+
+With the cluster connected, `Workloads → Pods`, filtered to the `scanflow` namespace, shows the same three pods from Step 2 — `db`, `backend`, and `frontend` — each `Running`, with their node, restart count, and age, the same information `kubectl get pods -n scanflow` would show, browsable instead of typed:
+
+![The scanflow namespace's three pods (db, backend, frontend) shown Running in Lens, with their node and age](docs/images/project-steps/step-11-lens-pods-running.png)
+
+### Streaming the backend's logs
+
+`PROJECT_STEPS.md` Step 5 read container logs with `docker compose logs`. The same underlying idea — a container writing its logs, something else reading them — works the same way through Lens: clicking the `backend` pod and opening its Logs tab streams the same startup sequence live, with no command to type:
+
+![Lens streaming the backend pod's logs, showing migrate-mongo running and the server connecting to MongoDB](docs/images/project-steps/step-11-lens-backend-logs.png)
+
+The output is the familiar one from every other step that has touched the backend: `wait-for` waits for MongoDB, `migrate-mongo up` runs, then `nodemon` starts the server and it connects to `mongodb://db/scanflow`.
+
+### Services, not just Pods
+
+`Network → Services` shows the cluster-side counterpart to the manifests written in Step 2 — `backend` and `frontend` as `NodePort`, `db` as a plain `ClusterIP`, each with the virtual IP Kubernetes assigned it:
+
+![The scanflow namespace's three Services, showing db as ClusterIP and backend/frontend as NodePort, each with its ClusterIP and ports](docs/images/project-steps/step-11-lens-services.png)
+
+The `ClusterIP` column (`10.10x.x.x`) is a cluster-internal-only address, the same category as the private node IPs used elsewhere in this document — it means nothing outside the cluster's own network and needs no redaction.
