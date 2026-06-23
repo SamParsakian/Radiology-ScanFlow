@@ -558,3 +558,231 @@ Two things worth knowing about this setup:
 - `backend-tests` uses the same `DB_URL` as the real backend, so it would run against the same `scanflow` database the app actually uses. To keep test data separate from real app data, it would be safer to point it to a different database name, like `mongodb://db/scanflow_test`.
 
 Both `frontend` and `backend` already run in watch mode by default (`jest --watchAll` and `react-scripts test`). Since the source folders are bind-mounted, running the tests without `--watchAll=false` would make them re-run on their own whenever a file is saved, the same way `nodemon` restarts the backend after a code change.
+
+## Step 9 - Kubernetes Cluster Setup
+
+ScanFlow has only run on a single machine so far, through Docker Compose. This step moves away from that and builds a small Kubernetes cluster on three separate VPS, using kubeadm. The cluster has one control-plane node and two worker nodes, instead of a high-availability control plane spread across all three, to keep the setup closer to a normal small cluster rather than a production-grade one. kubeadm was used instead of a lighter tool like k3s, to go through the same setup steps a real cluster would need.
+
+No ScanFlow manifests are deployed in this step. The goal here is just a working, idle cluster with three Ready nodes. Deploying ScanFlow onto it is a separate step on its own.
+
+### Setting up the VPS
+
+Three servers were created on Hetzner Cloud, named `k8s-cp1`, `k8s-worker1`, and `k8s-worker2`. Each one is a CX23 (2 vCPU, 4GB RAM, 40GB disk) running Ubuntu 24.04 LTS.
+
+![Hetzner Cloud project created for the cluster](docs/images/project-steps/step-9-hetzner-project-create.png)
+
+A private network was created so the three servers can reach each other directly instead of going over the public internet for cluster traffic:
+
+![Creating a Hetzner private network for the cluster nodes](docs/images/project-steps/step-9-hetzner-network-create.png)
+
+A firewall was added as well, allowing SSH and the Kubernetes API port only from one known address, with outbound traffic left open so the nodes can still download packages and container images:
+
+![Firewall created and attached to the cluster nodes](docs/images/project-steps/step-9-hetzner-firewall-list.png)
+
+Once the three servers were running, each had both a public and a private address. The public IP column is blacked out below, since those addresses belonged to servers that get removed once this step is recorded:
+
+![Three servers created, public IP column hidden](docs/images/project-steps/step-9-hetzner-servers-list.png)
+
+### Logging in and preparing each node
+
+SSH was used to connect to each server as root, one terminal tab per node:
+
+```bash
+ssh root@<server-public-ip>
+```
+
+![First SSH connection to k8s-cp1, public IP and address lines hidden](docs/images/project-steps/step-9-ssh-login-cp1.png)
+
+The same preparation was repeated on all three nodes. Swap was turned off, and the `overlay` and `br_netfilter` kernel modules were loaded, since kubeadm refuses to start otherwise:
+
+```bash
+sudo swapoff -a
+sudo sed -i '/ swap / s/^/#/' /etc/fstab
+
+cat <<EOF | sudo tee /etc/modules-load.d/k8s.conf
+overlay
+br_netfilter
+EOF
+sudo modprobe overlay
+sudo modprobe br_netfilter
+```
+
+```bash
+lsmod | grep -E 'overlay|br_netfilter'
+```
+
+![Kernel modules confirmed loaded with lsmod](docs/images/project-steps/step-9-modules-loaded.png)
+
+A few sysctl values are also required, so pod traffic gets routed correctly between nodes:
+
+```bash
+cat <<EOF | sudo tee /etc/sysctl.d/k8s.conf
+net.bridge.bridge-nf-call-iptables  = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward                 = 1
+EOF
+sudo sysctl --system
+```
+
+```bash
+sysctl net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables net.ipv4.ip_forward
+```
+
+![sysctl values applied on the node](docs/images/project-steps/step-9-sysctl-applied.png)
+
+`containerd` was installed as the container runtime, and switched to the systemd cgroup driver so it matches kubelet:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y containerd
+sudo mkdir -p /etc/containerd
+containerd config default | sudo tee /etc/containerd/config.toml
+sudo sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+sudo systemctl restart containerd
+sudo systemctl enable containerd
+```
+
+```bash
+sudo systemctl status containerd --no-pager
+```
+
+![containerd running on the node](docs/images/project-steps/step-9-containerd-active.png)
+
+`kubeadm`, `kubelet`, and `kubectl` were installed from the official Kubernetes package repository, then held at their installed version so a routine `apt upgrade` cannot change them later:
+
+```bash
+sudo apt-get install -y apt-transport-https ca-certificates curl gpg
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.36/deb/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.36/deb/ /' \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
+sudo apt-get update
+sudo apt-get install -y kubelet kubeadm kubectl
+sudo apt-mark hold kubelet kubeadm kubectl
+```
+
+```bash
+kubeadm version
+kubelet --version
+```
+
+Kubernetes v1.36.2 was installed, the current stable release at the time:
+
+![kubeadm and kubectl version confirmed as v1.36.2](docs/images/project-steps/step-9-kubeadm-version.png)
+
+The same commands were repeated on `k8s-worker1` and `k8s-worker2`:
+
+![Node preparation repeated on a worker node](docs/images/project-steps/step-9-worker-node-prep-repeated.png)
+
+### Starting the control plane
+
+`kubeadm init` was run on `k8s-cp1` only, using the node's private network address so the cluster talks over the private network instead of the public internet:
+
+```bash
+sudo kubeadm init \
+  --apiserver-advertise-address=10.0.0.4 \
+  --pod-network-cidr=192.168.0.0/16
+```
+
+![kubeadm init generating certificates and starting the control plane](docs/images/project-steps/step-9-kubeadm-init-start.png)
+
+At the end, kubeadm printed a join command for the worker nodes, made up of a token and a certificate hash that let new nodes join the cluster securely. Both are blacked out below, since that token would let anyone with it join this cluster, and it would otherwise stay sitting in this file long after the token itself expires:
+
+![kubeadm init join command, token and certificate hash hidden](docs/images/project-steps/step-9-kubeadm-init-join-command.png)
+
+kubectl was then set up for the regular user on `k8s-cp1`:
+
+```bash
+mkdir -p $HOME/.kube
+sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
+```
+
+```bash
+kubectl get nodes
+```
+
+At this point the control-plane node showed up, but stayed `NotReady`, since no pod network had been installed yet:
+
+![k8s-cp1 showing NotReady before a pod network is installed](docs/images/project-steps/step-9-nodes-notready-before-cni.png)
+
+### Installing a pod network
+
+A cluster needs a CNI plugin before pods can reach each other across nodes. Calico was installed for this:
+
+```bash
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/tigera-operator.yaml
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/custom-resources.yaml
+```
+
+```bash
+kubectl get pods -n calico-system
+```
+
+Calico's pods took a short while to start:
+
+![Calico pods starting up, some still Pending](docs/images/project-steps/step-9-calico-pods-pending.png)
+
+and were Running shortly after:
+
+![All Calico pods Running](docs/images/project-steps/step-9-calico-pods-running.png)
+
+```bash
+kubectl get nodes
+```
+
+With the pod network in place, the control-plane node turned `Ready`:
+
+![k8s-cp1 Ready after Calico finished starting](docs/images/project-steps/step-9-nodes-ready-after-cni.png)
+
+### Joining the worker nodes
+
+The join command printed by `kubeadm init` was run as root on both `k8s-worker1` and `k8s-worker2`:
+
+```bash
+sudo kubeadm join 10.0.0.4:6443 --token <token> \
+  --discovery-token-ca-cert-hash sha256:<hash>
+```
+
+Both nodes joined without any errors.
+
+```bash
+kubectl get nodes -o wide
+```
+
+All three nodes showed up `Ready`, but the `INTERNAL-IP` column was wrong: each node had picked its public address instead of its private one.
+
+![All three nodes Ready, but INTERNAL-IP showing public addresses](docs/images/project-steps/step-9-nodes-internal-ip-bug.png)
+
+### Fixing the node IP
+
+kubelet picks the first address it finds on a machine by default, which on these servers was the public one, not the private network address used when the cluster was created. Each node was told which address to use through a kubelet override file:
+
+```bash
+echo 'KUBELET_EXTRA_ARGS=--node-ip=10.0.0.4' | sudo tee /etc/default/kubelet   # on k8s-cp1
+echo 'KUBELET_EXTRA_ARGS=--node-ip=10.0.0.3' | sudo tee /etc/default/kubelet   # on k8s-worker1
+echo 'KUBELET_EXTRA_ARGS=--node-ip=10.0.0.2' | sudo tee /etc/default/kubelet   # on k8s-worker2
+
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+```
+
+```bash
+kubectl get nodes -o wide
+```
+
+After restarting kubelet on each node, this showed every node's private network address instead:
+
+![All three nodes showing their private network address after the kubelet fix](docs/images/project-steps/step-9-nodes-private-ip-fixed.png)
+
+### Checking the cluster is ready
+
+A last check went through every namespace to make sure nothing was left half-started:
+
+```bash
+kubectl get pods -A
+```
+
+![Every system pod Running across kube-system, calico-system, calico-apiserver, and tigera-operator](docs/images/project-steps/step-9-final-pods-all-running.png)
+
+The cluster now has three Ready nodes — one control-plane and two workers — with Calico providing pod networking, and is sitting idle. Deploying ScanFlow onto it, including how MongoDB will get persistent storage, is the next step.
