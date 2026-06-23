@@ -786,3 +786,169 @@ kubectl get pods -A
 ![Every system pod Running across kube-system, calico-system, calico-apiserver, and tigera-operator](docs/images/project-steps/step-9-final-pods-all-running.png)
 
 The cluster now has three Ready nodes — one control-plane and two workers — with Calico providing pod networking, and is sitting idle. Deploying ScanFlow onto it, including how MongoDB will get persistent storage, is the next step.
+
+## Step 10 - Deploying ScanFlow to Kubernetes
+
+With the cluster ready, this step gets ScanFlow actually running on it: frontend, backend, and MongoDB, each as its own Kubernetes Deployment and Service, the same three pieces `docker-compose.yml` already describes, just expressed for a cluster instead of one machine.
+
+### Building and pushing the images
+
+The cluster nodes have no access to the Docker images built locally on a Mac, so the `scanflow-backend` and `scanflow-frontend` images needed to go somewhere the cluster can pull them from. Docker Hub was used for this.
+
+The Mac building these images uses Apple Silicon (arm64), but the cluster nodes are x86_64, so the images were built specifically for `linux/amd64` using `docker buildx`, and pushed straight to Docker Hub in the same command:
+
+```bash
+cd scanflow
+docker buildx build --platform linux/amd64 -t samkian0007/scanflow-backend:latest ./backend --push
+```
+
+![Backend image built for linux/amd64 and pushed to Docker Hub](docs/images/project-steps/step-10-backend-build-push.png)
+
+The same was done for the frontend image, from the same directory:
+
+```bash
+docker buildx build --platform linux/amd64 -t samkian0007/scanflow-frontend:latest ./frontend --push
+```
+
+![Frontend image built for linux/amd64 and pushed to Docker Hub](docs/images/project-steps/step-10-frontend-build-push.png)
+
+### Getting the manifests onto the cluster
+
+Four manifest files were written in `scanflow/k8s/`: a `Namespace`, a `Deployment` and `Service` for each of `db`, `backend`, and `frontend`, and a `PersistentVolume`/`PersistentVolumeClaim` for MongoDB's data. `kubectl` only runs on `k8s-cp1`, since that is where the cluster's admin config was set up back in Step 9, so the manifests had to get onto that node first.
+
+A directory was created on `k8s-cp1` to hold MongoDB's data on disk:
+
+```bash
+mkdir -p /mnt/scanflow-mongo-data
+```
+
+Then, from the Mac, the whole `k8s/` folder was copied over with `scp`:
+
+```bash
+scp -r k8s root@<k8s-cp1-public-ip>:~/
+```
+
+![Kubernetes manifests copied from the Mac to k8s-cp1 with scp](docs/images/project-steps/step-10-manifests-scp.png)
+
+### Applying the manifests
+
+With the files on `k8s-cp1`, `kubectl apply` was run against each one:
+
+```bash
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/db.yaml
+kubectl apply -f k8s/backend.yaml
+kubectl apply -f k8s/frontend.yaml
+```
+
+![All eight resources created: namespace, PV, PVC, and a Deployment plus Service for each of db, backend, and frontend](docs/images/project-steps/step-10-kubectl-apply.png)
+
+A check on the pods showed `backend` and `frontend` already `Running`, but `db` stuck at `0/1 Pending`:
+
+```bash
+kubectl get pods -n scanflow
+```
+
+![backend and frontend Running, db stuck Pending](docs/images/project-steps/step-10-pods-db-pending.png)
+
+```bash
+kubectl describe pod -n scanflow -l app=db
+```
+
+The `Events` section explained why: `k8s-cp1` is the only node matching `db`'s `nodeSelector`, but kubeadm taints the control-plane node by default so ordinary pods cannot schedule there. The other two nodes were never candidates in the first place, since they don't match the selector:
+
+![kubectl describe pod showing FailedScheduling: untolerated taint and node affinity mismatch, terminal tab bar hidden](docs/images/project-steps/step-10-db-describe-pending.png)
+
+A toleration for that taint was added to the `db` Deployment in `db.yaml`:
+
+```yaml
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+```
+
+The updated file was copied back to `k8s-cp1` and re-applied:
+
+```bash
+scp k8s/db.yaml root@<k8s-cp1-public-ip>:~/k8s/db.yaml
+kubectl apply -f k8s/db.yaml
+```
+
+`deployment.apps/db configured` confirmed the toleration took effect; the `PersistentVolume`, `PersistentVolumeClaim`, and `Service` were untouched since nothing about them had changed:
+
+![kubectl apply showing the db Deployment updated with the new toleration](docs/images/project-steps/step-10-db-apply-fixed.png)
+
+```bash
+kubectl get pods -n scanflow
+```
+
+This time all three pods showed `Running`:
+
+![backend, db, and frontend all Running in the scanflow namespace](docs/images/project-steps/step-10-pods-all-running.png)
+
+### Checking the Services
+
+```bash
+kubectl get svc -n scanflow
+```
+
+`backend` and `frontend` showed up as `NodePort` services, exposed on `30081` and `30080` on every node, exactly as set in their manifests. `db` stayed a plain `ClusterIP`, since MongoDB only needs to be reachable from inside the cluster, never from a browser:
+
+![backend and frontend as NodePort services on 30081 and 30080, db as ClusterIP](docs/images/project-steps/step-10-services-nodeport.png)
+
+### A firewall surprise
+
+Opening `http://<any-node-public-ip>:30080` in a browser did not load the worklist — the connection just timed out:
+
+![Browser showing ERR_CONNECTION_TIMED_OUT on port 30080, public IP hidden](docs/images/project-steps/step-10-nodeport-connection-timeout.png)
+
+The Hetzner firewall set up back in Step 9 only allowed SSH (22) and the Kubernetes API (6443) in from one known address. Nothing in the NodePort range (30000–32767) was ever opened, so the request never reached the node at all — it was blocked before that.
+
+Two inbound rules were added to `k8s-firewall`, for TCP `30080` and TCP `30081`, from the same known address already used for the other two rules. The source IP is blacked out below, since it is the actual address this was managed from, not a disposable VPS address:
+
+![Firewall showing four inbound rules: 22, 6443, 30080, and 30081, source address hidden](docs/images/project-steps/step-10-firewall-nodeport-rules.png)
+
+### A second problem: an empty worklist
+
+With the firewall fixed, `http://<any-node-public-ip>:30080` loaded the ScanFlow page itself, but the worklist showed `0 active demo cases` instead of the five seeded by the migration:
+
+![ScanFlow worklist loading, but showing 0 active demo cases](docs/images/project-steps/step-10-worklist-empty.png)
+
+`http://<any-node-public-ip>:30081/api/cases` was checked directly, and it just hung with no response. The backend's own logs explained why:
+
+```bash
+kubectl logs deployment/backend -n scanflow
+```
+
+![Backend logs showing wait-for timing out, migrate-mongo failing with ECONNREFUSED, and every later query buffering and timing out](docs/images/project-steps/step-10-backend-logs-mongo-error.png)
+
+`docker-entrypoint.sh` has no error-checking between its three steps, so when `wait-for db:27017` timed out, the script carried on anyway: `migrate-mongo up` failed with `ECONNREFUSED`, and then `npm start` still launched the server. Mongoose made one connection attempt, that attempt failed too, and it never retried — every request since had just been queuing behind a connection that was never coming.
+
+The real cause traced back to timing: this `backend` pod was created while `db` was still stuck `Pending` from the taint issue, so its one-shot startup sequence ran before MongoDB existed at all. `docker-compose.yml`'s `depends_on` and quick container restarts normally hide this kind of race; a Kubernetes Deployment has no equivalent, since nothing tells `backend` to wait for `db` to be ready first.
+
+Now that `db` was healthy, restarting `backend` let its entrypoint run again from a clean slate:
+
+```bash
+kubectl rollout restart deployment/backend -n scanflow
+```
+
+![kubectl rollout restart triggering a fresh backend pod](docs/images/project-steps/step-10-backend-rollout-restart.png)
+
+```bash
+kubectl get pods -n scanflow
+```
+
+A fresh `backend` pod came up `Running`, next to the already-healthy `db` and `frontend`:
+
+![A new backend pod Running after the restart, alongside the existing db and frontend pods](docs/images/project-steps/step-10-pods-after-restart.png)
+
+`/api/cases` was checked again, and this time it returned the five seeded cases instead of hanging:
+
+![api/cases now returning the five migrated cases as JSON](docs/images/project-steps/step-10-api-cases-seeded.png)
+
+Back in the browser, `http://<any-node-public-ip>:30080` now rendered the full worklist, all five cases showing as cards with their thumbnails, badges, sites, and notes:
+
+![ScanFlow worklist fully rendering all five seeded cases, public IP hidden from the address bar](docs/images/project-steps/step-10-worklist-working.png)
+
+ScanFlow is now running on the Kubernetes cluster: three Deployments, three Services, and a PersistentVolume for MongoDB, reachable from a browser through two NodePorts. Two real problems came up along the way — a node taint blocking MongoDB from scheduling, and a startup race between `backend` and `db` — and both were fixed the same way any of this would be fixed in practice: by reading the actual error and reacting to it, not by getting it right on the first try.
