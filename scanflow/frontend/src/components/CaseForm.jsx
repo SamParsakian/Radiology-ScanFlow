@@ -25,9 +25,10 @@ function CaseForm({ onAddCase }) {
 
   const selectImage = (file) => {
     if (!file || !file.type.startsWith("image/")) return;
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setImagePreview(URL.createObjectURL(file) || "/images/chest.png");
     setImageName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => setImagePreview(reader.result);
+    reader.readAsDataURL(file);
   };
 
   const handleDrop = (event) => {

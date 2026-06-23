@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import CaseForm from "./CaseForm";
 import CaseList from "./CaseList";
 import api from "../services/api";
@@ -8,7 +8,6 @@ function App() {
   const casesEndpoint = "/cases";
   const [cases, setCases] = useState([]);
   const [error, setError] = useState();
-  const previewUrls = useRef(new Set());
 
   const fetchCases = async () => {
     try {
@@ -28,28 +27,23 @@ function App() {
       image: imagePreview || "/images/chest.png",
     };
 
-    if (imagePreview) previewUrls.current.add(imagePreview);
-
     setError();
     setCases((currentCases) => [temporaryCase, ...currentCases]);
 
     try {
-      const { data: savedCase } = await api.create(casesEndpoint, caseDetails);
+      const { data: savedCase } = await api.create(casesEndpoint, {
+        ...caseDetails,
+        image: imagePreview,
+      });
       setCases((currentCases) =>
         currentCases.map((item) =>
-          item._id === temporaryCase._id
-            ? { ...savedCase, image: imagePreview || savedCase.image }
-            : item
+          item._id === temporaryCase._id ? savedCase : item
         )
       );
     } catch (requestError) {
       setCases((currentCases) =>
         currentCases.filter((item) => item._id !== temporaryCase._id)
       );
-      if (imagePreview) {
-        URL.revokeObjectURL(imagePreview);
-        previewUrls.current.delete(imagePreview);
-      }
       setError("Could not save the imaging case.");
     }
   };
@@ -62,10 +56,6 @@ function App() {
 
     try {
       await api.remove(`${casesEndpoint}/${imagingCase._id}`);
-      if (imagingCase.image.startsWith("blob:")) {
-        URL.revokeObjectURL(imagingCase.image);
-        previewUrls.current.delete(imagingCase.image);
-      }
     } catch (requestError) {
       setCases((currentCases) => [imagingCase, ...currentCases]);
       setError("Could not delete the imaging case.");
@@ -74,11 +64,6 @@ function App() {
 
   useEffect(() => {
     fetchCases();
-
-    return () => {
-      previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
-      previewUrls.current.clear();
-    };
   }, []);
 
   return (

@@ -40,6 +40,8 @@ router.post("/", async (req, res) => {
     MRI: "/images/brain-mri.png",
     US: "/images/thyroid-ultrasound.png",
   };
+  const isUploadedImage =
+    typeof req.body.image === "string" && req.body.image.startsWith("data:image/");
   const suffix = Date.now().toString().slice(-6);
   const imagingCase = new ImagingCase({
     examName,
@@ -50,7 +52,7 @@ router.post("/", async (req, res) => {
     status,
     site,
     note: note.slice(0, 80),
-    image: fallbackImages[modality],
+    image: isUploadedImage ? req.body.image : fallbackImages[modality],
   });
 
   await imagingCase.save();

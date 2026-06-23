@@ -255,6 +255,10 @@ docker buildx build --platform linux/amd64 -t samkian0007/scanflow-frontend:late
 
 ![Frontend image built for linux/amd64 and pushed to Docker Hub](docs/images/project-steps/step-10-frontend-build-push.png)
 
+Both repositories show up on Docker Hub afterward, marked Public. This matters for the cluster: a Public repository can be pulled by any node without registry credentials, so no `imagePullSecrets` are needed in the Kubernetes manifests written further down.
+
+![scanflow-frontend and scanflow-backend repositories listed on Docker Hub, both Public](docs/images/project-steps/step-10-dockerhub-repositories.png)
+
 ### Getting the manifests onto the cluster
 
 Four manifest files were written in `scanflow/k8s/`: a `Namespace`, a `Deployment` and `Service` for each of `db`, `backend`, and `frontend`, and a `PersistentVolume`/`PersistentVolumeClaim` for MongoDB's data. `kubectl` only runs on `k8s-cp1`, since that is where the cluster's admin config was set up back in Step 1, so the manifests had to get onto that node first.
@@ -395,3 +399,19 @@ Back in the browser, `http://<any-node-public-ip>:30080` now rendered the full w
 ![ScanFlow worklist fully rendering all five seeded cases, public IP hidden from the address bar](docs/images/project-steps/step-10-worklist-working.png)
 
 ScanFlow is now running on the Kubernetes cluster: three Deployments, three Services, and a PersistentVolume for MongoDB, reachable from a browser through two NodePorts. Two real problems came up along the way — a node taint blocking MongoDB from scheduling, and a startup race between `backend` and `db` — and both were fixed the same way any of this would be fixed in practice: by reading the actual error and reacting to it, not by getting it right on the first try.
+
+### Making uploaded images persist
+
+While testing the worklist, uploading an image only ever created a temporary preview in the browser. Nothing was actually sent to the backend, so the server kept saving a fixed stock image based on the case's modality, and the uploaded picture disappeared on refresh.
+
+The fix sends the picture itself to the backend as a base64 string, and the backend saves it on the case instead of the stock image:
+
+```js
+// backend/routes/imagingCases.js
+const isUploadedImage =
+  typeof req.body.image === "string" && req.body.image.startsWith("data:image/");
+// ...
+image: isUploadedImage ? req.body.image : fallbackImages[modality],
+```
+
+The frontend reads the selected file with `FileReader.readAsDataURL` instead of `URL.createObjectURL`, so the same data shown as the preview is also what gets saved. No new storage was needed for this — the image lives in the same MongoDB document field as before, so it persists the same way on both Docker Compose and the Kubernetes cluster. The only other change was raising the backend's JSON body size limit from Express's 100kb default to 8mb, since a photo encoded as base64 no longer fits in 100kb.

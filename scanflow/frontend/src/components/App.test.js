@@ -33,17 +33,7 @@ const server = setupServer(
   )
 );
 
-beforeAll(() => {
-  server.listen();
-  Object.defineProperty(window.URL, "createObjectURL", {
-    configurable: true,
-    value: jest.fn(() => "blob:scan-preview"),
-  });
-  Object.defineProperty(window.URL, "revokeObjectURL", {
-    configurable: true,
-    value: jest.fn(),
-  });
-});
+beforeAll(() => server.listen());
 afterAll(() => server.close());
 afterEach(() => server.resetHandlers());
 
@@ -77,7 +67,7 @@ test("adds a new imaging case", async () => {
     target: { files: [new File(["scan"], "demo.png", { type: "image/png" })] },
   });
 
-  expect(screen.getByAltText("New case preview")).toBeInTheDocument();
+  expect(await screen.findByAltText("New case preview")).toBeInTheDocument();
   fireEvent.click(screen.getByText("Save case"));
   expect(await screen.findByText("New CT")).toBeInTheDocument();
   await waitForElementToBeRemoved(() => screen.queryByText("Creating..."));
