@@ -1,6 +1,6 @@
 # ScanFlow Kubernetes Project Steps
 
-These steps continue from PROJECT_STEPS.md, after ScanFlow's three services were already running with Docker Compose on one machine. Here, the same application is moved onto a small Kubernetes cluster across three VPS. Screenshots from the terminal, browser, and Hetzner Console are included to show the result of each step.
+These steps continue from DOCKER_COMPOSE_STEPS.md, after ScanFlow's three services were already running with Docker Compose on one machine. Here, the same application is moved onto a small Kubernetes cluster across three VPS. Screenshots from the terminal, browser, and Hetzner Console are included to show the result of each step.
 
 ## Step 1 - Kubernetes Cluster Setup
 
@@ -488,7 +488,7 @@ With the cluster connected, `Workloads → Pods`, filtered to the `scanflow` nam
 
 ### Streaming the backend's logs
 
-`PROJECT_STEPS.md` Step 5 read container logs with `docker compose logs`. The same underlying idea — a container writing its logs, something else reading them — works the same way through Lens: clicking the `backend` pod and opening its Logs tab streams the same startup sequence live, with no command to type:
+`DOCKER_COMPOSE_STEPS.md` Step 5 read container logs with `docker compose logs`. The same underlying idea — a container writing its logs, something else reading them — works the same way through Lens: clicking the `backend` pod and opening its Logs tab streams the same startup sequence live, with no command to type:
 
 ![Lens streaming the backend pod's logs, showing migrate-mongo running and the server connecting to MongoDB](docs/images/project-steps/step-11-lens-backend-logs.png)
 
