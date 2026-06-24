@@ -501,3 +501,112 @@ The output is the familiar one from every other step that has touched the backen
 ![The scanflow namespace's three Services, showing db as ClusterIP and backend/frontend as NodePort, each with its ClusterIP and ports](docs/images/project-steps/step-11-lens-services.png)
 
 The `ClusterIP` column (`10.10x.x.x`) is a cluster-internal-only address, the same category as the private node IPs used elsewhere in this document — it means nothing outside the cluster's own network and needs no redaction.
+
+### Scaling a Deployment from Lens
+
+Everything up to this point used Lens only to look at the cluster. Lens can also change it, the same as `kubectl apply` or `kubectl scale` would — `Workloads → Deployments → backend` opens a detail page showing the current state, `2 desired, 2 updated, 2 total, 2 available`:
+
+![The backend Deployment's detail page in Lens, showing 2 desired/total/available replicas before any change](docs/images/project-steps/step-14-lens-backend-before-scale.png)
+
+The pencil icon on that page opens the Deployment's YAML directly inside Lens. Editing `spec.replicas` from `2` to `3` and saving applies the change immediately — no separate "Save" plus "Apply" step, saving the editor *is* the apply:
+
+![Editing backend's replicas from 2 to 3 directly in Lens's built-in YAML editor; the Deployments list already shows 3/3 the moment it was saved](docs/images/project-steps/step-14-lens-backend-scaled-to-3.png)
+
+The `status:` fields visible in that same YAML (`replicas`, `updatedReplicas`, `availableReplicas`, and so on) are not something to edit — they're Kubernetes reporting what's actually running, only `spec.replicas` is the desired-state value Lens (or `kubectl`) is meant to change.
+
+Scaling back down to 2 the same way shows the reverse in progress — one pod `Terminating` while the other two stay `Running`, settling back to the steady state used for the rest of this document:
+
+![Scaling back down to 2: one backend pod Terminating while two others remain Running](docs/images/project-steps/step-14-lens-backend-scaled-back-to-2.png)
+
+### Draining a node from Lens
+
+Nodes can be acted on the same way. Right-clicking a node under `Nodes` offers Cordon, Drain, Edit, and Delete:
+
+![Right-click context menu on a node in Lens, showing Show Details, Summarize, Shell, Cordon, Drain, Edit, and Delete](docs/images/project-steps/step-14-lens-node-context-menu.png)
+
+These options are not equally safe. Delete was clicked by mistake instead of Drain on `k8s-worker1` while preparing this section — Delete has no confirmation dialog, and it removes the Node object from the cluster immediately. Nothing on the actual VPS was affected by this: `kubelet` and `containerd` kept running there the whole time, and ScanFlow had no downtime, since its pods were simply rescheduled onto `k8s-worker2`. The node itself did not come back on its own, though — `kubelet`'s normal loop only *updates* an existing Node object, it does not recreate one that has been deleted — so `systemctl restart kubelet` on the VPS itself was needed to make it re-register. Worth remembering: Delete is a sharper tool than Drain, and Lens does not ask "are you sure" before running it.
+
+Drain, by contrast, confirms first:
+
+![Lens's confirmation dialog before draining a node: "Are you sure you want to drain k8s-worker2?"](docs/images/project-steps/step-14-lens-drain-confirm-dialog.png)
+
+Lens also includes a built-in terminal panel that shows the real command behind a UI action — confirming this dialog ran the same `kubectl drain` used manually earlier in Step 5, just with a `--force` flag Lens adds by default (not strictly needed here, since every ScanFlow pod is managed by a ReplicaSet, but harmless):
+
+![Lens's built-in terminal showing the actual kubectl drain command it ran, with the eviction output](docs/images/project-steps/step-14-lens-drain-terminal-command.png)
+
+The result matches draining from the terminal directly: every ScanFlow pod that was on `k8s-worker2` is now `Running` on `k8s-worker1` instead:
+
+![The scanflow namespace's pods after the Lens-driven drain, all rescheduled onto k8s-worker1](docs/images/project-steps/step-14-lens-pods-after-drain.png)
+
+## Step 4 - Demonstrating Self-Healing
+
+Everything so far has run a single replica of each ScanFlow Deployment, mirroring Docker Compose's one-container-per-service setup. To show a difference Compose doesn't have, `backend` was scaled to two replicas:
+
+```yaml
+spec:
+  replicas: 2
+```
+
+```bash
+kubectl apply -f k8s/backend.yaml
+kubectl get pods -n scanflow -o wide
+```
+
+The two `backend` pods landed on two different worker nodes, since nothing pins them to a specific one the way `db`'s PersistentVolume pins it to `k8s-cp1`:
+
+```
+backend-7b4b67d7d4-b6mjn   1/1   Running   ...   k8s-worker2
+backend-7b4b67d7d4-dfgd2   1/1   Running   ...   k8s-worker1
+```
+
+A pod was deleted directly, the same as if it had crashed or its node had gone down:
+
+```bash
+kubectl delete pod backend-7b4b67d7d4-b6mjn -n scanflow
+```
+
+Kubernetes replaced it on its own, with no restart command needed, to keep the Deployment at its desired count of two. The same thing was repeated on the second original pod, with the same result both times — a new pod, with a new random name, appears within seconds and the count returns to two:
+
+![Deleting both original backend pods in turn; Kubernetes recreates a replacement each time, ending back at two Running pods on two different worker nodes](docs/images/project-steps/step-12-backend-pod-self-healing.png)
+
+The exact pod name suffixes here (`b6mjn`, `dfgd2`, `q8nt5`, `6xpr8`) are random and will be different every time this is repeated — what matters is the pattern: delete a pod, and the Deployment's controller notices the count dropped below two and starts a replacement immediately, without anyone telling it to. `db` was deliberately left at one replica, since MongoDB can't be scaled this same way without turning it into a StatefulSet with its own replication setup — a `Deployment` with `replicas: 2` only works cleanly for stateless services like `backend` and `frontend`.
+
+## Step 5 - Simulating a Node Failure
+
+Step 4 removed a single pod. This step removes an entire node instead, which is closer to what actually happens if a server goes down or needs maintenance. Before draining, `k8s-worker1` held two of ScanFlow's pods — one `backend` replica and the only `frontend` pod:
+
+```bash
+kubectl get pods -n scanflow -o wide
+kubectl get nodes
+```
+
+```bash
+kubectl drain k8s-worker1 --ignore-daemonsets --delete-emptydir-data
+```
+
+`--ignore-daemonsets` is required since Calico runs a DaemonSet pod on every node, and `drain` refuses to proceed otherwise — daemonset pods are meant to run on every node and aren't evicted the same way. `drain` first marks the node unschedulable (`cordoned`), then evicts every other pod on it, the same as a real maintenance drain before a reboot or decommission:
+
+![Draining k8s-worker1: the node is cordoned, its frontend and backend pods are evicted, and both reappear Running on k8s-worker2 within about a minute](docs/images/project-steps/step-13-worker1-drain-reschedule.png)
+
+Both evicted pods came back `Running` on `k8s-worker2` — the only node left able to take them, since `k8s-cp1` is excluded by its control-plane taint and `k8s-worker1` by the drain itself. `db` was untouched throughout, since it lives on `k8s-cp1`, not `k8s-worker1`.
+
+Once the demonstration is done, the node is returned to normal:
+
+```bash
+kubectl uncordon k8s-worker1
+```
+
+This only restores `k8s-worker1` as a valid target for *future* scheduling decisions — Kubernetes does not automatically move the already-rescheduled pods back to it, since they are already running and healthy where they are. After uncordoning, all four ScanFlow pods stayed exactly where they were, on `k8s-worker2`, confirming that.
+
+To see the same thing happen in the other direction, the drain was repeated on `k8s-worker2` instead:
+
+```bash
+kubectl drain k8s-worker2 --ignore-daemonsets --delete-emptydir-data
+kubectl get pods -n scanflow -o wide
+```
+
+Same result, mirrored: both `backend` replicas and the `frontend` pod were evicted from `k8s-worker2`, and all three came back `Running` on `k8s-worker1` within about a minute — the only place left for them, since `k8s-cp1` still carries its control-plane taint:
+
+![Draining k8s-worker2 the same way: both backend replicas and frontend evicted, all three rescheduled and Running on k8s-worker1](docs/images/project-steps/step-13-worker2-drain-reschedule.png)
+
+`k8s-worker2` was uncordoned afterward the same way, to leave the cluster ready for either direction of this demonstration.
