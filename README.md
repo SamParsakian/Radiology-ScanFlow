@@ -73,4 +73,6 @@ Only fake names, case details, notes, and scan records are used in this project.
 
 ## Demo Video
 
-A short video walkthrough of this project, covering both the Docker Compose and Kubernetes setups, is available here: **[Demo video — placeholder]()**
+A short video walkthrough of this project, covering both the Docker Compose and Kubernetes setups, is available below:
+
+[![ScanFlow Demo Video](https://img.youtube.com/vi/TwiWlHcLDvM/maxresdefault.jpg)](https://youtu.be/TwiWlHcLDvM)
